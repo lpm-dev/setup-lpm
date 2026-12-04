@@ -19,6 +19,14 @@ inputs:
     description: "LPM CLI version to install"
     required: false
     default: "latest"
+  registry:
+    description: "Configure the LPM.dev registry for npm. Set to `false` for a job that only uses `remote-cache`"
+    required: false
+    default: "true"
+  remote-cache:
+    description: "Set to `github` to keep `lpm run` task results in this repository's GitHub Actions cache: turns on LPM CLI's remote cache, selects the GitHub Actions cache, and passes the job's cache credentials to later steps"
+    required: false
+    default: ""
 
 runs:
   using: "composite"
@@ -28,6 +36,7 @@ runs:
       run: npm install -g @lpm-registry/cli@${{ inputs.cli-version }}
 
     - name: Configure LPM registry
+      if: inputs.registry != 'false'
       shell: bash
       env:
         LPM_TOKEN: ${{ inputs.token }}
@@ -35,10 +44,38 @@ runs:
       run: |
         if [ "$INPUT_OIDC" = "true" ]; then
           echo "::group::LPM Setup (OIDC)"
-          lpm setup ci --oidc
+          lpm setup ci npmrc --oidc
           echo "::endgroup::"
         else
           echo "::group::LPM Setup (token)"
-          lpm setup ci
+          lpm setup ci npmrc
           echo "::endgroup::"
         fi
+
+    - name: Check the remote cache input
+      if: inputs.remote-cache != '' && inputs.remote-cache != 'github'
+      shell: bash
+      run: |
+        echo '::error::remote-cache must be "github" or empty'
+        exit 1
+
+    # The runner gives the cache service's address and the job's token only
+    # to JavaScript actions, so a `run:` step can't reach the cache without
+    # them being passed on.
+    - name: Give LPM CLI the GitHub Actions cache
+      if: inputs.remote-cache == 'github'
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const token = process.env.ACTIONS_RUNTIME_TOKEN
+          const results = process.env.ACTIONS_RESULTS_URL
+          if (!token || !results) {
+            core.warning('The runner gave this job no GitHub Actions cache credentials, so LPM CLI runs without the remote cache')
+            return
+          }
+          core.setSecret(token)
+          for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_SERVICE_V2', 'ACTIONS_CACHE_MODE']) {
+            if (process.env[name]) core.exportVariable(name, process.env[name])
+          }
+          core.exportVariable('LPM_REMOTE_CACHE', '1')
+          core.exportVariable('LPM_REMOTE_CACHE_PROVIDER', 'github')
