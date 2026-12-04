@@ -44,6 +44,7 @@ steps:
 | `oidc` | Use OIDC for secret-free auth (requires `id-token: write`) | `"true"` |
 | `token` | LPM auth token (fallback when OIDC is unavailable) | `""` |
 | `cli-version` | LPM CLI version to install | `"latest"` |
+| `registry` | Configure the LPM.dev registry for npm; `false` for a job that only uses `remote-cache` | `"true"` |
 | `remote-cache` | `github` keeps `lpm run` task results in this repository's GitHub Actions cache | `""` |
 
 ## Cache `lpm run` tasks in the GitHub Actions cache
@@ -55,12 +56,17 @@ steps:
   - uses: actions/checkout@v4
   - uses: lpm-dev/setup-lpm@v1
     with:
+      registry: false
       remote-cache: github
   - run: lpm install
   - run: lpm run build
 ```
 
-The runner gives the cache's credentials (`ACTIONS_RUNTIME_TOKEN`, `ACTIONS_RESULTS_URL`) only to JavaScript actions. This input passes them, and the job's `cache-mode`, on to the steps that follow, and sets `LPM_REMOTE_CACHE=1` and `LPM_REMOTE_CACHE_PROVIDER=github` for them. Every later step can then write to the branch's cache, so sign the artifacts with `LPM_REMOTE_CACHE_SIGNATURE_KEY` from a secret. Tasks need `cache: true` and `outputs` in `lpm.json`.
+`registry: false` skips the LPM.dev registry setup for a job that doesn't install from it. Tasks need `cache: true` and `outputs` in `lpm.json`.
+
+The runner gives the cache's credentials (`ACTIONS_RUNTIME_TOKEN`, `ACTIONS_RESULTS_URL`) only to JavaScript actions. This input passes them, and the job's `cache-mode`, on to the steps that follow, and sets `LPM_REMOTE_CACHE=1` and `LPM_REMOTE_CACHE_PROVIDER=github` for them.
+
+Every step after this one can read the job's token. With it, a step can write any entry in the branch's GitHub Actions cache, including `actions/cache` entries that other jobs restore, not only LPM CLI's. LPM CLI doesn't pass the token to the tasks it runs. Sign LPM CLI's artifacts with `LPM_REMOTE_CACHE_SIGNATURE_KEY` from a secret, and in a job on the default branch that runs code you don't trust, leave the input off or set `cache-mode: read`.
 
 See the [GitHub Actions cache guide](https://cli.lpm.dev/docs/guides/github-actions-cache) for limits, branch scopes, and signing.
 
